@@ -20,11 +20,19 @@ As an example, one run on 5 November 2026 read 40 recent articles, kept the 15 b
 ## Features
 
 * **Daily digest:** the best articles of the day, capped by a daily quota
-* **Immediate alerts:** for CVEs in KEV, very high EPSS on a recent CVE, reported exploitation of a product on your watchlist, a critical remote flaw in a product on your watchlist or in widely deployed software, or a critical flaw or reported exploitation that several sources cover at once, before the catalogs catch up. Only the CVEs an article is about count, and news roundups never trigger one. At most 3 a day (`URGENT_DAILY_MAX`), the most severe first. Critical flaws in one product that nobody exploits yet share a single alert a day, so a vendor's batch of fixes, such as Patch Tuesday, doesn't take every slot
+* **Immediate alerts:** when a flaw can't wait for tomorrow's digest, see below
 * **Late escalation:** when a CVE already covered enters KEV, a new alert links back to the article
 * **AI summaries:** threat, impact, target and action, with Gemini, a local Ollama model, or no AI
 * **Learning from votes:** 👍 and 👎 reactions adjust the ranking, within limits
 * **Prompt-injection defenses:** article text is treated as hostile, see [`docs/SECURITY.md`](docs/SECURITY.md)
+
+### How an article becomes an alert
+
+<p align="center">
+  <img src="docs/assets/alert-flow.svg" width="100%" alt="Each article goes through five checks in order: listed in CISA KEV, exploitation reported, critical flaw in widely deployed software, critical flaw reported by several sources, EPSS of 70% or more. The first match sends it at once as an immediate alert; an article that matches none waits for the 08:00 digest.">
+</p>
+
+At most 3 alerts a day (`URGENT_DAILY_MAX`), the most severe first. Critical flaws in one product that nobody exploits yet share a single alert a day, so a batch of fixes such as Patch Tuesday takes one slot. Only the CVEs an article is about count.
 
 ## Architecture
 

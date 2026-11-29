@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 910 360" width="910" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">How an article becomes an alert</title>
+  <desc id="desc">Each run collects 13 feeds and NVD, then filters and scores the articles. Each article goes through five checks in order: listed in CISA KEV, exploitation reported, critical flaw in widely deployed software, critical flaw reported by several sources, EPSS of 70% or more. The first check that matches sends it out at once as an immediate alert, at most 3 a day and one per product a day. An article that matches none waits for the daily digest at 08:00.</desc>
+  <style>
+    svg {
+      --text: #1f2328; --muted: #59636e; --line: #d0d7de; --box: #f6f8fa;
+      --scan: #fff8c5; --scan-line: #d4a72c; --no: #8c959f;
+      --ok: #1a7f37; --ok-bg: #dafbe1;
+      --alert: #cf222e; --alert-bg: #ffebe9;
+      --digest: #0969da; --digest-bg: #ddf4ff;
+      --chip: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --text: #e6edf3; --muted: #9198a1; --line: #3d444d; --box: #151b23;
+        --scan: #2e2a1a; --scan-line: #bb8009; --no: #6e7681;
+        --ok: #3fb950; --ok-bg: #12261e;
+        --alert: #f85149; --alert-bg: #2d1214;
+        --digest: #4493f8; --digest-bg: #0d2240;
+        --chip: #0d1117;
+      }
+    }
+    text { fill: var(--text); }
+    .muted { fill: var(--muted); }
+    .h { font-size: 13px; font-weight: 600; }
+    .s { font-size: 11px; }
+    .box { fill: var(--box); stroke: var(--line); stroke-width: 1.5; }
+    .wire { stroke: var(--line); stroke-width: 1.5; fill: none; }
+    .head { fill: var(--line); }
+    .check { fill: var(--box); stroke: var(--line); stroke-width: 1.2; }
+    .alert { fill: var(--alert-bg); stroke: var(--alert); stroke-width: 1.5; }
+    .digest { fill: var(--digest-bg); stroke: var(--digest); stroke-width: 1.5; }
+    .alert-t { fill: var(--alert); }
+    .digest-t { fill: var(--digest); }
+    .chip rect { fill: var(--chip); stroke: var(--text); stroke-width: 1.2; }
+    .chip text { font-size: 11.5px; font-weight: 600; }
+    .dot-a { fill: var(--alert); }
+    .dot-b { fill: var(--digest); }
+    .match { fill: var(--ok); font-size: 11px; font-weight: 600; opacity: 0; }
+    .no { fill: var(--no); font-size: 13px; font-weight: 600; opacity: 0; }
+    .pointer { fill: var(--scan-line); opacity: 0; }
+
+    /* One 16 s loop: a critical flaw (NFS2ROOT) goes out as an alert, then a
+       routine article matches nothing and waits for the digest. */
+    .chip, .dot, .match, .no, .pointer { animation-duration: 16s; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+    .check, .alert, .digest { animation-duration: 16s; animation-iteration-count: infinite; animation-timing-function: linear; }
+
+    #chip-a { animation-name: chip-a; opacity: 0; }
+    #chip-b { animation-name: chip-b; opacity: 0; }
+    #dot-a { animation-name: dot-a; opacity: 0; }
+    #dot-b { animation-name: dot-b; opacity: 0; }
+    #r1 { animation-name: r1; } #r2 { animation-name: r2; } #r3 { animation-name: r3; }
+    #r4 { animation-name: r4; } #r5 { animation-name: r5; }
+    #m3 { animation-name: m3; }
+    #x1 { animation-name: x1; } #x2 { animation-name: x2; } #x3 { animation-name: x3; }
+    #x4 { animation-name: x4; } #x5 { animation-name: x5; }
+    #pointer { animation-name: pointer; animation-timing-function: linear; }
+    #alert-box { animation-name: pulse-alert; }
+    #digest-box { animation-name: pulse-digest; }
+
+    @keyframes chip-a {
+      0% { opacity: 0; transform: translateX(0); }
+      2%, 6% { opacity: 1; transform: translateX(0); }
+      14%, 18% { opacity: 1; transform: translateX(145px); }
+      26%, 40% { opacity: 1; transform: translateX(280px); }
+      43%, 100% { opacity: 0; transform: translateX(280px); }
+    }
+    @keyframes chip-b {
+      0%, 54% { opacity: 0; transform: translateX(0); }
+      56%, 58% { opacity: 1; transform: translateX(0); }
+      64%, 66% { opacity: 1; transform: translateX(145px); }
+      72%, 87% { opacity: 1; transform: translateX(280px); }
+      90%, 100% { opacity: 0; transform: translateX(280px); }
+    }
+    @keyframes dot-a {
+      0%, 41% { opacity: 0; transform: translateX(0); }
+      43% { opacity: 1; transform: translateX(0); }
+      48% { opacity: 1; transform: translateX(52px); }
+      50%, 100% { opacity: 0; transform: translateX(52px); }
+    }
+    @keyframes dot-b {
+      0%, 87% { opacity: 0; transform: translateX(0); }
+      89% { opacity: 1; transform: translateX(0); }
+      94% { opacity: 1; transform: translateX(52px); }
+      96%, 100% { opacity: 0; transform: translateX(52px); }
+    }
+    @keyframes r1 {
+      0%, 26.5% { fill: var(--box); stroke: var(--line); }
+      27.5%, 30% { fill: var(--scan); stroke: var(--scan-line); }
+      31%, 71.5% { fill: var(--box); stroke: var(--line); }
+      72.5%, 74.5% { fill: var(--scan); stroke: var(--scan-line); }
+      75.5%, 100% { fill: var(--box); stroke: var(--line); }
+    }
+    @keyframes r2 {
+      0%, 30.5% { fill: var(--box); stroke: var(--line); }
+      31.5%, 34% { fill: var(--scan); stroke: var(--scan-line); }
+      35%, 74.5% { fill: var(--box); stroke: var(--line); }
+      75.5%, 77.5% { fill: var(--scan); stroke: var(--scan-line); }
+      78.5%, 100% { fill: var(--box); stroke: var(--line); }
+    }
+    @keyframes r3 {
+      0%, 34.5% { fill: var(--box); stroke: var(--line); }
+      36%, 50% { fill: var(--ok-bg); stroke: var(--ok); }
+      52%, 77.5% { fill: var(--box); stroke: var(--line); }
+      78.5%, 80.5% { fill: var(--scan); stroke: var(--scan-line); }
+      81.5%, 100% { fill: var(--box); stroke: var(--line); }
+    }
+    @keyframes r4 {
+      0%, 80.5% { fill: var(--box); stroke: var(--line); }
+      81.5%, 83.5% { fill: var(--scan); stroke: var(--scan-line); }
+      84.5%, 100% { fill: var(--box); stroke: var(--line); }
+    }
+    @keyframes r5 {
+      0%, 83.5% { fill: var(--box); stroke: var(--line); }
+      84.5%, 86.5% { fill: var(--scan); stroke: var(--scan-line); }
+      87.5%, 100% { fill: var(--box); stroke: var(--line); }
+    }
+    @keyframes m3 {
+      0%, 35% { opacity: 0; }
+      37%, 50% { opacity: 1; }
+      52%, 100% { opacity: 0; }
+    }
+    /* A cross stays on each check that didn't match, until the article leaves. */
+    @keyframes x1 { 0%, 30% { opacity: 0; } 31%, 50% { opacity: 1; } 51%, 74% { opacity: 0; } 75%, 89% { opacity: 1; } 90%, 100% { opacity: 0; } }
+    @keyframes x2 { 0%, 34% { opacity: 0; } 35%, 50% { opacity: 1; } 51%, 77% { opacity: 0; } 78%, 89% { opacity: 1; } 90%, 100% { opacity: 0; } }
+    @keyframes x3 { 0%, 80% { opacity: 0; } 81%, 89% { opacity: 1; } 90%, 100% { opacity: 0; } }
+    @keyframes x4 { 0%, 83% { opacity: 0; } 84%, 89% { opacity: 1; } 90%, 100% { opacity: 0; } }
+    @keyframes x5 { 0%, 86% { opacity: 0; } 87%, 89% { opacity: 1; } 90%, 100% { opacity: 0; } }
+    /* The pointer steps down the checks, one row is 52 units. */
+    @keyframes pointer {
+      0%, 26.9% { opacity: 0; transform: translateY(0); }
+      27%, 30.9% { opacity: 1; transform: translateY(0); }
+      31%, 34.9% { opacity: 1; transform: translateY(52px); }
+      35%, 50% { opacity: 1; transform: translateY(104px); }
+      50.1%, 71.9% { opacity: 0; transform: translateY(0); }
+      72%, 74.9% { opacity: 1; transform: translateY(0); }
+      75%, 77.9% { opacity: 1; transform: translateY(52px); }
+      78%, 80.9% { opacity: 1; transform: translateY(104px); }
+      81%, 83.9% { opacity: 1; transform: translateY(156px); }
+      84%, 87% { opacity: 1; transform: translateY(208px); }
+      87.1%, 100% { opacity: 0; transform: translateY(208px); }
+    }
+    @keyframes pulse-alert {
+      0%, 46% { stroke-width: 1.5; }
+      48%, 54% { stroke-width: 3.5; }
+      58%, 100% { stroke-width: 1.5; }
+    }
+    @keyframes pulse-digest {
+      0%, 92% { stroke-width: 1.5; }
+      94%, 99% { stroke-width: 3.5; }
+      100% { stroke-width: 1.5; }
+    }
+
+    /* Without motion: the diagram alone, every box at rest. */
+    @media (prefers-reduced-motion: reduce) {
+      .chip, .dot, .match, .no, .pointer, .check, .alert, .digest { animation: none; }
+    }
+  </style>
+
+  <!-- Wires, drawn first so boxes sit on top -->
+  <path class="wire" d="M140 185 H165"/>
+  <path class="wire" d="M290 185 H410"/>
+  <path class="wire" d="M680 100 H714"/>
+  <path class="head" d="M720 100 l-8 -4.5 v9 z"/>
+  <path class="wire" d="M680 260 H714"/>
+  <path class="head" d="M720 260 l-8 -4.5 v9 z"/>
+  <text class="s muted" x="700" y="91" text-anchor="middle">match</text>
+  <text class="s muted" x="700" y="251" text-anchor="middle">none</text>
+
+  <!-- Collect and score -->
+  <rect class="box" x="20" y="155" width="120" height="60" rx="8"/>
+  <text class="h" x="80" y="180" text-anchor="middle">13 feeds</text>
+  <text class="s muted" x="80" y="198" text-anchor="middle">+ NVD, every run</text>
+
+  <rect class="box" x="165" y="155" width="125" height="60" rx="8"/>
+  <text class="h" x="227.5" y="180" text-anchor="middle">Filter &amp; score</text>
+  <text class="s muted" x="227.5" y="198" text-anchor="middle">KEV · EPSS · CVSS</text>
+
+  <!-- The checks, in the order they run -->
+  <rect class="box" x="410" y="22" width="270" height="300" rx="10"/>
+  <text class="h" x="426" y="46">Urgent if a check matches</text>
+  <text class="s muted" x="664" y="46" text-anchor="end">in this order</text>
+
+  <rect id="r1" class="check" x="420" y="58" width="250" height="46" rx="6"/>
+  <text class="h" x="432" y="77">1 · Listed in CISA KEV</text>
+  <text class="s muted" x="432" y="94">confirmed exploitation</text>
+  <text id="x1" class="no" x="658" y="77" text-anchor="end">✗</text>
+
+  <rect id="r2" class="check" x="420" y="110" width="250" height="46" rx="6"/>
+  <text class="h" x="432" y="129">2 · Exploitation reported</text>
+  <text class="s muted" x="432" y="146">on a watched product, or by several sources</text>
+  <text id="x2" class="no" x="658" y="129" text-anchor="end">✗</text>
+
+  <rect id="r3" class="check" x="420" y="162" width="250" height="46" rx="6"/>
+  <text class="h" x="432" y="181">3 · Critical flaw, widely used</text>
+  <text class="s muted" x="432" y="198">pre-auth RCE or CVSS 9+, products.yaml</text>
+  <text id="x3" class="no" x="658" y="181" text-anchor="end">✗</text>
+  <text id="m3" class="match" x="660" y="181" text-anchor="end">✓ match</text>
+
+  <rect id="r4" class="check" x="420" y="214" width="250" height="46" rx="6"/>
+  <text class="h" x="432" y="233">4 · Critical flaw, several sources</text>
+  <text class="s muted" x="432" y="250">3 outlets, or 2 with an official one</text>
+  <text id="x4" class="no" x="658" y="233" text-anchor="end">✗</text>
+
+  <rect id="r5" class="check" x="420" y="266" width="250" height="46" rx="6"/>
+  <text class="h" x="432" y="285">5 · EPSS 70% or more</text>
+  <text class="s muted" x="432" y="302">likely exploited within 30 days</text>
+  <text id="x5" class="no" x="658" y="285" text-anchor="end">✗</text>
+
+  <!-- Outcomes -->
+  <rect id="alert-box" class="alert" x="720" y="50" width="175" height="100" rx="10"/>
+  <text class="h alert-t" x="736" y="76" style="font-size:14px">Immediate alert</text>
+  <text class="s" x="736" y="98">3 a day at most</text>
+  <text class="s" x="736" y="115">one per product a day</text>
+  <text class="s muted" x="736" y="132">exploited flaws never grouped</text>
+
+  <rect id="digest-box" class="digest" x="720" y="210" width="175" height="100" rx="10"/>
+  <text class="h digest-t" x="736" y="236" style="font-size:14px">Daily digest</text>
+  <text class="s" x="736" y="258">at 08:00</text>
+  <text class="s" x="736" y="275">the day's best 2 to 4</text>
+  <text class="s muted" x="736" y="292">ranked by score</text>
+
+  <text class="s muted" x="455" y="348" text-anchor="middle">The first check that matches decides. News roundups never become alerts.</text>
+
+  <!-- Moving parts -->
+  <path id="pointer" class="pointer" d="M402 74 l10 7 l-10 7 z"/>
+  <g id="chip-a" class="chip">
+    <rect x="22" y="172" width="96" height="26" rx="13"/>
+    <text x="70" y="189.5" text-anchor="middle">NFS2ROOT</text>
+  </g>
+  <g id="chip-b" class="chip">
+    <rect x="22" y="172" width="96" height="26" rx="13"/>
+    <text x="70" y="189.5" text-anchor="middle">Patch notes</text>
+  </g>
+  <circle id="dot-a" class="dot dot-a" cx="672" cy="100" r="6"/>
+  <circle id="dot-b" class="dot dot-b" cx="672" cy="260" r="6"/>
+</svg>
