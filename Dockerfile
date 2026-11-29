@@ -43,7 +43,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
-COPY --chown=cyberwatch:cyberwatch *.py feeds.yaml ./
+COPY --chown=cyberwatch:cyberwatch *.py feeds.yaml products.yaml ./
 
 USER cyberwatch
 

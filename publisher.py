@@ -30,6 +30,9 @@ SEVERITY_STYLE = {
 # Discord alone, what's already been published today.
 DIGEST_MARKER = "#digest"
 URGENT_MARKER = "#urgent"
+# Followed by the product of a grouped alert, spaces as underscores:
+# "#product:microsoft_exchange". One such alert per product and day.
+PRODUCT_MARKER = "#product:"
 KEV_ESCALATION_MARKER = "#kev-escalation"
 
 TITLE_LIMIT = 256
@@ -130,6 +133,9 @@ def build_embed(
         footer += f" · {encoded}"
     if urgent_reason:
         footer += f" · {URGENT_MARKER}"
+        product = getattr(article, "alert_product", None)
+        if product:
+            footer += f" · {PRODUCT_MARKER}{product.replace(' ', '_')}"
     if summary.generated_by == "heuristic":
         footer += " · summary without AI"
     embed.set_footer(text=_truncate(footer, 300))

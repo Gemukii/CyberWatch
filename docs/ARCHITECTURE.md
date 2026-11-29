@@ -133,7 +133,11 @@ A one-shot run starts with nothing in memory, so `run_once.py` rebuilds this sta
 
 ## Watchlist
 
-`WATCHLIST` lists the products you run. A match adds to the score, once however many terms match, and shows in the embed. Reported exploitation of a listed product becomes an urgent alert, still bounded by `URGENT_DAILY_MAX`.
+`WATCHLIST` lists the products you run. A match adds to the score, once however many terms match, and shows in the embed. Two cases become an urgent alert, still bounded by `URGENT_DAILY_MAX`: reported exploitation of a listed product, and a critical flaw in one, with nothing exploited yet. A critical flaw means remote code execution or an authentication bypass that is also rated critical, reachable without authentication, or scored CVSS 9 or more. NFS2ROOT (CVE-2026-99362), a pre-auth flaw in the Linux NFS server, reached oss-security a day before any alert in November 2026: waiting for exploitation to be reported is waiting too long to patch first.
+
+[`products.yaml`](../products.yaml) applies the critical-flaw rule to software nearly everyone runs, for a watch that stays global. Its terms count in the title or opening only, and never in the score: they decide alerts, not ranking. File and component names are kept out of it, since NVD records on cheap routers name `/goform/x.php` and `component httpd`.
+
+With a watchlist or that list, each run also asks NVD for the critical CVEs it published within the collection window, and keeps those that name a product on either list. A CVE record often comes out before any article. With both lists empty this source stays off: dozens of critical CVEs come out each day, mostly in products nobody here runs.
 
 The KEV catalog is checked before the shortlist cut, so a dull headline on an exploited flaw keeps its place. That check only sees the title and RSS summary.
 
@@ -149,7 +153,17 @@ Each run counts how many distinct sources cover the same story. A story is ident
 
 Three sources add 4 points, five add 6. The `corroborated` signal is factual: votes never adjust it.
 
-With `URGENT_MIN_SOURCES` sources (3 by default), an article becomes urgent when it reports exploitation, or when it describes remote code execution or an authentication bypass that is also critical: rated critical, reachable without authentication, or scored CVSS 9 or more. The alert still counts towards `URGENT_DAILY_MAX`, and an article that names an already-published flaw by its nickname doesn't trigger a second one.
+With `URGENT_MIN_SOURCES` sources (3 by default), or `URGENT_MIN_SOURCES_OFFICIAL` (2) when one of them is an official advisory, an article becomes urgent when it reports exploitation, or when it describes remote code execution or an authentication bypass that is also critical: rated critical, reachable without authentication, or scored CVSS 9 or more. The alert still counts towards `URGENT_DAILY_MAX`, and an article that names an already-published flaw by its nickname doesn't trigger a second one.
+
+## Alert order
+
+Each alert has a tier, from KEV with ransomware down to the exceptional score. When the run finds more alerts than `URGENT_DAILY_MAX` leaves room for, the lowest tiers wait for the digest. The order: KEV with ransomware, KEV, exploitation of a watched product, exploitation reported by several sources, a critical flaw in a watched product, a critical flaw in widely deployed software, high EPSS, a critical flaw reported by several sources, exceptional score. The cap still counts alerts sent earlier in the day, so a serious alert late in the day can find no slot left. It is 3 by default.
+
+From the critical flaw in a watched product down, nothing is exploited yet, and alerts are grouped by product: a product gets one a day, for its most severe flaw, which says how many others wait for the digest. Vendors fix in batches (Patch Tuesday, Cisco and Oracle bundles), and without this a single batch would take every slot. The alert's footer records the product (`#product:windows`), so the next run rebuilds the day's grouped products from Discord like everything else. Exploited flaws are never grouped: each one gets its own alert.
+
+## Delay
+
+Each published article records how long it took from its source's publication date to Discord, and the run's GitHub page sums it up. When an alert arrives late, this tells whether the runs were too sparse (the delay is long) or the rules missed the story (it reached the digest instead).
 
 ## Digest window
 

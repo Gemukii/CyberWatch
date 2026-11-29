@@ -10,6 +10,7 @@ import asyncio
 import html
 import ipaddress
 import logging
+import re
 import time
 from calendar import timegm
 from dataclasses import dataclass, field
@@ -28,6 +29,9 @@ try:
     HAS_TRAFILATURA = True
 except ImportError:  # pragma: no cover
     HAS_TRAFILATURA = False
+
+
+REPLY_RE = re.compile(r"^\s*re\s*:", re.IGNORECASE)
 
 
 @dataclass
@@ -58,6 +62,8 @@ class Article:
     cvss_max: float | None = None
     # Distinct sources reporting the same story in this run, itself included
     corroboration: int = 1
+    # True when one of those sources, itself included, is an official one
+    corroboration_official: bool = False
 
     # Classification
     category: str = "General Security"
@@ -149,6 +155,10 @@ def _parse_feed(
         link = (entry.get("link") or "").strip()
         title = _strip_html(entry.get("title") or "")
         if not title or not is_public_http_url(link):
+            continue
+        # Mailing-list replies (oss-security...) add nothing to the post
+        # they answer, and would each count as a new story.
+        if REPLY_RE.match(title):
             continue
         raw_summary = entry.get("summary") or ""
         if not raw_summary and entry.get("content"):
@@ -308,3 +318,92 @@ async def enrich_with_fulltext(
             *(_fetch_one(session, a, max_chars) for a in articles),
             return_exceptions=True,
         )
+
+# --- NVD: newly published critical CVEs ---
+
+NVD_SOURCE = "nvd_critical"
+NVD_DETAIL_URL = "https://nvd.nist.gov/vuln/detail/{}"
+# NVD filters on one CVSS version at a time, and CNAs now often score with
+# v4 alone.
+NVD_SEVERITY_PARAMS = ("cvssV3Severity", "cvssV4Severity")
+
+
+def nvd_articles(data: dict, weight: int = 6) -> list[Article]:
+    """
+    Turns an NVD API response into articles.
+
+    The CVSS score goes into the summary as text, where scoring reads it like
+    a score quoted in any article.
+    """
+    from cve_service import CVEService
+
+    articles = []
+    for item in data.get("vulnerabilities", []):
+        cve = item.get("cve", {})
+        cve_id = str(cve.get("id", "")).upper()
+        if not cve_id.startswith("CVE-"):
+            continue
+        description = " ".join(CVEService._extract_description(cve).split())
+        score, _, version = CVEService._extract_cvss(cve)
+        lead = description.split(". ")[0][:140]
+        published = cve.get("published") or ""
+        try:
+            published_ts = float(timegm(time.strptime(published[:19], "%Y-%m-%dT%H:%M:%S")))
+        except ValueError:
+            published_ts = 0.0
+        cvss = f" CVSS {version} {score}." if score is not None else ""
+        articles.append(
+            Article(
+                title=f"{cve_id}: {lead}",
+                url=NVD_DETAIL_URL.format(cve_id),
+                source=NVD_SOURCE,
+                source_weight=weight,
+                source_type="official",
+                priority="normal",
+                summary=f"{description}{cvss}"[:2000],
+                published_ts=published_ts,
+            )
+        )
+    return articles
+
+
+async def fetch_nvd_critical(
+    url: str,
+    hours: int,
+    api_key: str = "",
+    user_agent: str = "CyberWatchBot/2.0",
+    timeout: int = 20,
+) -> FeedResult:
+    """
+    Critical CVEs NVD published in the last `hours`.
+
+    A CVE record often comes out hours before the first article about it.
+    There are dozens a day, mostly on products nobody here runs, so the
+    caller keeps only those on the watchlist.
+    """
+    end = time.gmtime()
+    start = time.gmtime(time.time() - hours * 3600)
+    fmt = "%Y-%m-%dT%H:%M:%S.000"
+    headers = {"User-Agent": user_agent, "Accept": "application/json"}
+    if api_key:
+        headers["apiKey"] = api_key
+    found: dict[str, Article] = {}
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=timeout), headers=headers
+        ) as session:
+            for severity_param in NVD_SEVERITY_PARAMS:
+                params = {
+                    "pubStartDate": time.strftime(fmt, start),
+                    "pubEndDate": time.strftime(fmt, end),
+                    severity_param: "CRITICAL",
+                }
+                async with session.get(url, params=params) as resp:
+                    if resp.status != 200:
+                        return FeedResult(name=NVD_SOURCE, error=f"HTTP {resp.status}")
+                    data = await resp.json(content_type=None)
+                for article in nvd_articles(data):
+                    found.setdefault(article.url, article)
+    except Exception as exc:  # network, timeout, bad JSON...
+        return FeedResult(name=NVD_SOURCE, error=f"{type(exc).__name__}: {exc}")
+    return FeedResult(name=NVD_SOURCE, articles=list(found.values()))

@@ -31,6 +31,10 @@ def make_settings(**overrides):
         "feed_failure_threshold": 3,
         "timezone_name": "UTC",
         "urgent_mention": "none",
+        # Network: only the tests about it turn it on, with a stand-in.
+        "enable_nvd_feed": False,
+        # Tests about it pass their own list.
+        "core_products": [],
     }
     return replace(settings, **{**base, **overrides})
 

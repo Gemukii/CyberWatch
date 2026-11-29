@@ -84,14 +84,34 @@ class Pipeline:
         DailyBudget.digest_window_hours().
         """
         s = self.settings
+        hours = max_age_hours or s.max_age_hours
         articles, feed_results = await sources.fetch_all_feeds(
-            s.feeds, max_age_hours or s.max_age_hours, s.user_agent, s.http_timeout
+            s.feeds, hours, s.user_agent, s.http_timeout
         )
+        # NVD publishes dozens of critical CVEs a day: only those naming a
+        # product you run or one nearly everyone runs get through.
+        nvd_terms = [*s.watchlist, *s.core_products]
+        if s.enable_nvd_feed and nvd_terms:
+            nvd = await sources.fetch_nvd_critical(
+                s.nvd_url, hours, s.nvd_api_key, s.user_agent, s.http_timeout
+            )
+            feed_results.append(nvd)
+            watched = [
+                a for a in nvd.articles
+                if filters.find_watchlist_matches(selection_mod.subject_text(a), nvd_terms)
+            ]
+            if nvd.error:
+                log.warning("Feed %s errored: %s", nvd.name, nvd.error)
+            else:
+                log.info("%-22s -> %d entries (%d on a product list)", nvd.name, len(nvd.articles), len(watched))
+            articles.extend(watched)
         self.state.record_feed_results(feed_results)
         self.failed_feeds = [r.name for r in feed_results if r.error]
         stale_before = time.time() - s.feed_stale_days * 86400
         self.stale_feeds = [
-            r.name for r in feed_results if not r.error and r.newest_ts < stale_before
+            r.name for r in feed_results
+            # A quiet day on NVD returns nothing at all, which isn't a dead feed.
+            if not r.error and r.name != sources.NVD_SOURCE and r.newest_ts < stale_before
         ]
         report["fetched"] = len(articles)
 
@@ -204,6 +224,21 @@ class Pipeline:
                 kev_cves=article.kev_cves,
             )
         self.queue.remove([state_mod.url_hash(a.url) for a, _ in posted])
+        if urgent_reasons:
+            for article, _ in posted:
+                if getattr(article, "alert_product", None):
+                    self.budget.note_urgent_product(article.alert_product)
+
+        # Time from the source's own publication to Discord: tells a late
+        # alert caused by sparse runs from one caused by the rules.
+        now = time.time()
+        for article, _ in posted:
+            if article.published_ts:
+                hours = max(0.0, (now - article.published_ts) / 3600)
+                report.setdefault("delays", []).append(
+                    {"title": article.title, "hours": round(hours, 1), "urgent": bool(urgent_reasons)}
+                )
+                log.info("Published %.1f h after its source: %s", hours, article.title[:80])
 
         report["posted"] = report.get("posted", 0) + len(posted)
         if s.ai_provider != "none":
@@ -254,16 +289,14 @@ class Pipeline:
         urgent, reasons = [], {}
         if slots > 0:
             ranked = [article for _, article in self.queue.ranked()]
-            stories = selection_mod.distinct_stories(
-                ranked, self.state.tracked_cves(), self.state.recent_titles()
+            grouped = self.budget.urgent_products_today()
+            chosen = selection_mod.most_urgent(
+                ranked, s, slots, grouped,
+                self.state.tracked_cves(), self.state.recent_titles(),
             )
-            for article in stories:
-                flagged, reason = selection_mod.is_urgent(article, s)
-                if flagged:
-                    urgent.append(article)
-                    reasons[state_mod.url_hash(article.url)] = reason
-                if len(urgent) >= slots:
-                    break
+            for article, reason in chosen:
+                urgent.append(article)
+                reasons[state_mod.url_hash(article.url)] = reason
         if urgent:
             log.warning("Urgent publication of %d article(s)", len(urgent))
             sent = await self.publish_selection(channel, urgent, report, reasons)
@@ -333,7 +366,7 @@ class Pipeline:
             report = {
                 "fetched": 0, "queued": 0, "queue_size": 0,
                 "urgent": 0, "digest": 0, "posted": 0, "deferred": 0, "degraded": 0,
-                "kev_escalations": 0, "error": None,
+                "kev_escalations": 0, "delays": [], "error": None,
             }
             try:
                 # Learned weights refreshed BEFORE collection: scoring new

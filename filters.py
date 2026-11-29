@@ -65,6 +65,12 @@ KEYWORD_SIGNALS: dict[str, tuple[str, int]] = {
     "remote-code-execution": (
         r"\brce\b"
         r"|\bremote code execution\b"
+        # "Remote root", "root shell": how a kernel or daemon takeover is
+        # usually told, without the words "code execution".
+        r"|\bremote root\b|\broot shell\b"
+        # Advisory wording (NVD, vendors): "allows a remote attacker to
+        # execute arbitrary code". Remote has to be in the same sentence.
+        r"|\bremote\w*\b[^.]{0,60}\bexecut\w* (?:arbitrary|unauthorized) (?:code|commands)\b"
         r"|\bexécution de code à distance\b",
         5,
     ),
@@ -239,7 +245,7 @@ def corroborate(articles: list[Article], pool: list[Article]) -> None:
         # it corroborates none of them.
         if len(cves) > MAX_STORY_CVES:
             cves = set()
-        indexed.append((item.source, cves, named_flaws(item.title)))
+        indexed.append((item.source, item.source_type, cves, named_flaws(item.title)))
 
     for article in articles:
         keys = story_keys(article)
@@ -248,10 +254,15 @@ def corroborate(articles: list[Article], pool: list[Article]) -> None:
             cves = set()
         names = keys - {key for key in keys if key.startswith("CVE-")}
         sources = {article.source}
-        for source, item_cves, item_names in indexed:
+        official = article.source_type == "official"
+        for source, source_type, item_cves, item_names in indexed:
             if cves & item_cves or names & item_names:
                 sources.add(source)
+                official = official or source_type == "official"
         article.corroboration = len(sources)
+        # Alone, an official advisory corroborates nothing: it takes a second
+        # source for the lower official bar to mean anything.
+        article.corroboration_official = official and len(sources) > 1
 
 
 def is_excluded(article: Article) -> str | None:

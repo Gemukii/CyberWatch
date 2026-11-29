@@ -1,0 +1,221 @@
+# Software so widely deployed that a critical, remotely reachable flaw in it
+# is everyone's problem.
+#
+# Not a watchlist: it never changes an article's score, so the digest stays
+# global. It does two things only:
+#   * a critical flaw in one of these (remote code execution or
+#     authentication bypass, rated critical, reachable without
+#     authentication, or CVSS 9+) becomes an immediate alert, without
+#     waiting for KEV, EPSS or other outlets. One such alert per product and
+#     day: the others are named in it and wait for the digest;
+#   * NVD's newly published critical CVEs are kept when they name one.
+#
+# What belongs here: software that is internet-facing or holds the keys
+# (edge devices, remote access, identity, mail, file transfer, management
+# consoles), plus the core components nearly every system ships. These are
+# what attackers mass-exploit, and what the CISA KEV catalog fills up with.
+#
+# A term matches as a whole word, case-insensitive, in the title or the
+# opening of an article. Avoid common words: "exchange" would match
+# cryptocurrency exchanges, "edge" edge devices, "bind" every other sentence,
+# "outlook" every "threat outlook". So would file and component names: NVD
+# records on cheap routers name "/goform/x.php" and "component httpd", hence
+# no "php", "httpd" or "java". Plugins and themes (WordPress...) are left out
+# on purpose: they get a "critical flaw" story nearly every day.
+#
+# CORE_PRODUCTS (comma-separated) replaces this list; CORE_PRODUCTS=none
+# turns it off.
+
+products:
+  # --- Operating systems ---
+  - linux
+  - linux kernel
+  - windows
+  - windows server
+  - macos
+  - ios
+  - ipados
+  - android
+  - freebsd
+
+  # --- Core components shipped almost everywhere ---
+  - openssh
+  - openssl
+  - libssh
+  - glibc
+  - sudo
+  - polkit
+  - systemd
+  - xz utils
+  - curl
+  - libcurl
+  - libwebp
+  - samba
+  - cups
+  - rsync
+  - isc bind
+  - bind 9
+  - erlang
+  - erlang/otp
+  - log4j
+  - log4shell
+
+  # --- Mail ---
+  - microsoft exchange
+  - exchange server
+  - microsoft outlook
+  - exim
+  - postfix
+  - dovecot
+  - zimbra
+  - roundcube
+
+  # --- Web servers, runtimes and frameworks ---
+  - apache http server
+  - apache tomcat
+  - tomcat
+  - apache struts
+  - apache activemq
+  - activemq
+  - apache ofbiz
+  - nginx
+  - ingress-nginx
+  - iis
+  - php-cgi
+  - node.js
+  - next.js
+  - react server components
+  - openjdk
+  - spring framework
+  - spring boot
+  - telerik
+
+  # --- Microsoft ---
+  - sharepoint
+  - microsoft office
+  - microsoft 365
+  - microsoft teams
+  - active directory
+  - entra id
+  - azure
+  - remote desktop
+  - hyper-v
+  - sql server
+
+  # --- Browsers and messaging ---
+  - chrome
+  - chromium
+  - firefox
+  - safari
+  - webkit
+  - microsoft edge
+  - whatsapp
+
+  # --- Firewalls, VPN and edge appliances ---
+  - fortinet
+  - fortios
+  - fortigate
+  - fortiweb
+  - fortimanager
+  - fortiproxy
+  - fortisiem
+  - fortiswitch
+  - ivanti
+  - connect secure
+  - pulse secure
+  - cisco
+  - cisco ios
+  - ios xe
+  - cisco asa
+  - palo alto networks
+  - pan-os
+  - globalprotect
+  - citrix
+  - netscaler
+  - f5
+  - big-ip
+  - juniper
+  - junos
+  - sonicwall
+  - check point
+  - sophos
+  - watchguard
+  - zyxel
+  - barracuda
+  - mikrotik
+  - pfsense
+  - opnsense
+  - openvpn
+  - wireguard
+
+  # --- Virtualization, containers and backup ---
+  - vmware
+  - esxi
+  - vcenter
+  - vsphere
+  - proxmox
+  - kubernetes
+  - docker
+  - containerd
+  - runc
+  - veeam
+  - commvault
+
+  # --- Remote access and IT management ---
+  - teamviewer
+  - anydesk
+  - screenconnect
+  - connectwise
+  - beyondtrust
+  - simplehelp
+  - kaseya
+  - solarwinds
+  - manageengine
+  - zoho
+  - servicenow
+  - whatsup gold
+  - zabbix
+  - papercut
+  - trend micro
+
+  # --- File transfer ---
+  - moveit
+  - goanywhere
+  - fortra
+  - crushftp
+  - cleo
+  - wing ftp
+
+  # --- Development and collaboration ---
+  - jenkins
+  - teamcity
+  - gitlab
+  - github enterprise
+  - bitbucket
+  - confluence
+  - jira
+  - atlassian
+  - grafana
+  - drupal
+  - sitecore
+  - craft cms
+
+  # --- Enterprise applications and databases ---
+  - sap
+  - netweaver
+  - oracle weblogic
+  - weblogic
+  - oracle e-business suite
+  - oracle database
+  - postgresql
+  - mysql
+  - redis
+  - mongodb
+  - elasticsearch
+
+  # --- Identity ---
+  - okta
+
+  # --- Archivers (opened by everyone, often exploited by phishing) ---
+  - winrar
+  - 7-zip

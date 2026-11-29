@@ -105,8 +105,11 @@ class Settings:
     # Distinct sources on one story that turn a severe flaw, or reported
     # exploitation, into an alert before KEV or EPSS confirm it.
     urgent_min_sources: int = _env_int("URGENT_MIN_SOURCES", 3)
+    # The same, when one of them is an official advisory (CERT-FR, CERT-EU,
+    # any source_type: official). The advisory vouches for the story.
+    urgent_min_sources_official: int = _env_int("URGENT_MIN_SOURCES_OFFICIAL", 2)
     # Anti-flood guard: even a catastrophic day stays bounded.
-    urgent_daily_max: int = _env_int("URGENT_DAILY_MAX", 2)
+    urgent_daily_max: int = _env_int("URGENT_DAILY_MAX", 3)
     # Mention sent with an urgent alert: "none", "here", or a role ID.
     urgent_mention: str = os.getenv("URGENT_MENTION", "none").strip()
 
@@ -118,6 +121,9 @@ class Settings:
     watchlist: list[str] = field(default_factory=lambda: _env_list("WATCHLIST"))
     # Doubled when the term is in the title, like keyword signals.
     watchlist_weight: int = _env_int("WATCHLIST_WEIGHT", 4)
+    # Software nearly everyone runs (products.yaml). Never scored: a critical
+    # flaw in one only becomes an alert, and lets NVD's records through.
+    core_products: list[str] = field(default_factory=list)
 
     # --- Enrichment (free public sources, no key required) ---
     # CISA KEV: official catalog of exploited vulnerabilities.
@@ -137,6 +143,9 @@ class Settings:
         "https://services.nvd.nist.gov/rest/json/cves/2.0",
     )
     nvd_api_key: str = os.getenv("NVD_API_KEY", "").strip()
+    # Critical CVEs NVD has just published, kept when they name a product on
+    # the watchlist. Does nothing without a watchlist.
+    enable_nvd_feed: bool = _env_bool("ENABLE_NVD_FEED", True)
 
     enrichment_ttl_hours: int = _env_int("ENRICHMENT_TTL_HOURS", 12)
 
@@ -202,6 +211,7 @@ class Settings:
     kev_retro_max_per_day: int = _env_int("KEV_RETRO_MAX_PER_DAY", 3)
 
     feeds_path: Path = BASE_DIR / os.getenv("FEEDS_FILE", "feeds.yaml")
+    products_path: Path = BASE_DIR / os.getenv("PRODUCTS_FILE", "products.yaml")
     feeds: list[dict] = field(default_factory=list)
 
     def validate(self) -> list[str]:
@@ -306,5 +316,22 @@ def load_feeds(path: Path) -> list[dict]:
 
     return feeds
 
+def load_core_products(path: Path) -> list[str]:
+    """
+    The widely deployed software list: CORE_PRODUCTS if set, else products.yaml.
+
+    CORE_PRODUCTS=none turns it off.
+    """
+    override = _env_list("CORE_PRODUCTS")
+    if override:
+        return [] if [t.lower() for t in override] == ["none"] else override
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    return [str(term).strip() for term in data.get("products") or [] if str(term).strip()]
+
+
 settings = Settings()
 settings.feeds = load_feeds(settings.feeds_path)
+settings.core_products = load_core_products(settings.products_path)

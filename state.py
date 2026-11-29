@@ -22,6 +22,8 @@ log = logging.getLogger(__name__)
 DIGEST_MARKER = "#digest"
 URGENT_MARKER = "#urgent"
 KEV_ESCALATION_MARKER = "#kev-escalation"
+# publisher.PRODUCT_MARKER, followed by the product with "_" for spaces.
+PRODUCT_RE = re.compile(r"#product:(\S+)")
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 # publisher.build_embed() flags a KEV-listed CVE with ⚠️ right after it.
@@ -180,6 +182,8 @@ class State:
 
                     if budget is not None and URGENT_MARKER in footer_text:
                         budget.note_urgent_from_timestamp(ts)
+                        for product in PRODUCT_RE.findall(footer_text):
+                            budget.note_urgent_product_from_timestamp(ts, product.replace("_", " "))
 
                     if ts >= time.time() - self.retention_seconds:
                         self._seen[url_hash(embed.url)] = ts
@@ -349,6 +353,7 @@ class State:
         degraded: int = 0,
         kev_escalations: int = 0,
         error: str | None = None,
+        delays: list | None = None,
     ) -> None:
         """Records a cycle's outcome. Counters separate collection
         (continuous) from publishing (arbitrated)."""
@@ -367,6 +372,7 @@ class State:
                 "deferred": deferred,
                 "degraded": degraded,
                 "kev_escalations": kev_escalations,
+                "delays": list(delays or []),
                 "error": error,
             }
         )

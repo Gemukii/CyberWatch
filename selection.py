@@ -15,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from enrichment import extract_cves
-from filters import named_flaws
+from filters import find_watchlist_matches, named_flaws
+from sources import NVD_SOURCE
 
 log = logging.getLogger(__name__)
 
@@ -113,6 +114,7 @@ class DailyBudget:
         # counter (urgent alerts, KEV escalations, and whatever comes next)
         # instead of one hand-duplicated dict per kind.
         self._daily_counts: dict[tuple[str, str], int] = {}
+        self._urgent_products: dict[str, set[str]] = {}
 
     # ------------------------------------------------------------------ #
     def now(self) -> datetime:
@@ -205,6 +207,20 @@ class DailyBudget:
     def urgent_slots_left(self, daily_max: int) -> int:
         return max(0, daily_max - self.urgent_count_today())
 
+    # --- Products already alerted today (grouped alerts) ---
+    def note_urgent_product(self, product: str, moment: datetime | None = None) -> None:
+        day = self.today_key(moment)
+        self._urgent_products.setdefault(day, set()).add(product.lower())
+        for old in sorted(self._urgent_products)[:-7]:
+            del self._urgent_products[old]
+
+    def note_urgent_product_from_timestamp(self, ts: float, product: str) -> None:
+        """Used during startup priming, by re-reading Discord history."""
+        self.note_urgent_product(product, datetime.fromtimestamp(ts, tz=self.tz))
+
+    def urgent_products_today(self, moment: datetime | None = None) -> frozenset[str]:
+        return frozenset(self._urgent_products.get(self.today_key(moment), ()))
+
     # --- KEV retrospective escalations ---
     def kev_escalation_count_today(self, moment: datetime | None = None) -> int:
         return self._count_today("kev_escalation", moment)
@@ -277,21 +293,66 @@ def _lead_epss(article, lead: list[str]) -> float | None:
     )
 
 
-def is_urgent(article, settings) -> tuple[bool, str]:
+# Urgency tiers, most severe first. When there are more alerts than the daily
+# cap allows, the lowest tier waits for the digest.
+TIER_KEV_RANSOMWARE = 0
+TIER_KEV = 1
+TIER_WATCHED_EXPLOITED = 2
+TIER_CORROBORATED_EXPLOITED = 3
+TIER_WATCHED_CRITICAL = 4
+TIER_CORE_CRITICAL = 5
+TIER_EPSS = 6
+TIER_CORROBORATED_CRITICAL = 7
+TIER_SCORE = 8
+
+
+def _critical_flaw(article, signals: set[str]) -> bool:
+    """Remote takeover with no login, or rated critical: the flaws that can't wait."""
+    cvss = getattr(article, "cvss_max", None)
+    critical = bool(CRITICAL_SIGNALS & signals) or (cvss is not None and cvss >= 9.0)
+    return bool(SEVERE_IMPACT_SIGNALS & signals) and critical
+
+
+def subject_text(article) -> str:
+    """
+    Where an article names what it is about.
+
+    An NVD record names its product in its first sentence, the title here,
+    and further down the components it touches: "nginx", "Active Directory".
+    """
+    if article.source == NVD_SOURCE:
+        return article.title
+    return f"{article.title} {article.content[:LEAD_CHARS]}"
+
+
+def core_products(article, settings) -> list[str]:
+    """
+    Widely deployed software the article is about: named in its title or
+    opening, not in passing further down.
+    """
+    terms = getattr(settings, "core_products", None) or []
+    if not terms:
+        return []
+    return find_watchlist_matches(subject_text(article), terms)
+
+
+def urgency(article, settings) -> tuple[int, str] | None:
     """
     Decides whether an article warrants immediate publication, outside the quota.
 
     Criteria rely on authoritative sources rather than journalistic
     language: an alert that fires too often stops being an alert.
 
-    Returns (urgent, human-readable reason).
+    Returns (tier, human-readable reason), lowest tier most severe, or None.
     """
     # A roundup's signals belong to a dozen different stories. It can still
     # reach the digest, on its score.
     if ROUNDUP_RE.search(article.title):
-        return False, ""
+        return None
 
     lead = lead_cves(article)
+    signals = set(getattr(article, "signals", None) or [])
+    watched = getattr(article, "watch_matches", None)
 
     # 1. Listed in the CISA KEV catalog = confirmed exploitation in the
     #    wild. The strongest signal available for free. An article's only
@@ -302,38 +363,138 @@ def is_urgent(article, settings) -> tuple[bool, str]:
     if kev_cves:
         cve = kev_cves[0]
         if getattr(article, "kev_ransomware", False):
-            return True, f"{cve} in the CISA KEV catalog — known ransomware campaign"
-        return True, f"{cve} in the CISA KEV catalog — confirmed exploitation"
+            return TIER_KEV_RANSOMWARE, f"{cve} in the CISA KEV catalog — known ransomware campaign"
+        return TIER_KEV, f"{cve} in the CISA KEV catalog — confirmed exploitation"
 
-    # 2. Very high EPSS: exploitation judged highly likely within 30 days.
-    epss = _lead_epss(article, lead)
-    if epss is not None and epss >= settings.urgent_epss_threshold:
-        return True, f"EPSS {epss:.0%} — exploitation highly likely within 30 days"
-
-    # 3. Exploitation reported on a product you run. Press wording alone
+    # 2. Exploitation reported on a product you run. Press wording alone
     #    isn't enough elsewhere, but here it can't wait for a catalog.
-    watched = getattr(article, "watch_matches", None)
-    signals = getattr(article, "signals", None) or []
     if watched and ("actively-exploited" in signals or "zero-day" in signals):
-        return True, f"{watched[0]} is on your watchlist — exploitation reported"
+        return TIER_WATCHED_EXPLOITED, f"{watched[0]} is on your watchlist — exploitation reported"
 
-    # 4. A severe flaw several sources report at once. KEV and EPSS lag days
+    # 3. A severe flaw several sources report at once. KEV and EPSS lag days
     #    behind a disclosure like this, and waiting for them means hearing
     #    about it last. Several outlets on one story is what makes press
-    #    wording trustworthy here.
+    #    wording trustworthy here. An official advisory among them vouches
+    #    for the story, so fewer outlets are needed.
     sources = getattr(article, "corroboration", 1)
-    if sources >= settings.urgent_min_sources:
-        if EXPLOITATION_SIGNALS & set(signals):
-            return True, f"exploitation reported by {sources} sources"
-        cvss = getattr(article, "cvss_max", None)
-        critical = CRITICAL_SIGNALS & set(signals) or (cvss is not None and cvss >= 9.0)
-        if SEVERE_IMPACT_SIGNALS & set(signals) and critical:
-            return True, f"critical flaw reported by {sources} sources, before any exploitation catalog"
+    official = getattr(article, "corroboration_official", False)
+    needed = settings.urgent_min_sources_official if official else settings.urgent_min_sources
+    corroborated = sources >= needed
+    by_sources = f"{sources} sources" + (", one of them official" if official else "")
+    if corroborated and EXPLOITATION_SIGNALS & signals:
+        return TIER_CORROBORATED_EXPLOITED, f"exploitation reported by {by_sources}"
 
-    # 5. Safety net: exceptional score, well above the usual threshold.
+    # 4. A critical, remotely reachable flaw in a product you run. Nothing is
+    #    exploited yet, but by the time a catalog says so it's too late to
+    #    patch first.
+    critical = _critical_flaw(article, signals)
+    if watched and critical:
+        return TIER_WATCHED_CRITICAL, f"{watched[0]} is on your watchlist — critical flaw, patch before it is exploited"
+
+    # 5. The same in software nearly everyone runs (products.yaml), for a
+    #    watch that stays global: it's everyone's problem.
+    core = core_products(article, settings) if critical else []
+    if core:
+        return TIER_CORE_CRITICAL, f"{core[0]} is widely deployed — critical flaw, patch before it is exploited"
+
+    # 6. Very high EPSS: exploitation judged highly likely within 30 days.
+    epss = _lead_epss(article, lead)
+    if epss is not None and epss >= settings.urgent_epss_threshold:
+        return TIER_EPSS, f"EPSS {epss:.0%} — exploitation highly likely within 30 days"
+
+    if corroborated and critical:
+        return TIER_CORROBORATED_CRITICAL, f"critical flaw reported by {by_sources}, before any exploitation catalog"
+
+    # 7. Safety net: exceptional score, well above the usual threshold.
     #    Covers CVE-less stories (major compromise, supply-chain incident)
     #    that no catalog would otherwise catch.
     if getattr(article, "score", 0) >= settings.urgent_score_threshold:
-        return True, f"exceptional relevance score ({article.score})"
+        return TIER_SCORE, f"exceptional relevance score ({article.score})"
 
-    return False, ""
+    return None
+
+
+def is_urgent(article, settings) -> tuple[bool, str]:
+    """(urgent, reason): urgency() without the tier."""
+    found = urgency(article, settings)
+    return (True, found[1]) if found else (False, "")
+
+
+# From this tier down, nothing is exploited yet: alerts on one product are
+# grouped, so a vendor's batch of fixes (Patch Tuesday...) takes one slot.
+FIRST_GROUPED_TIER = TIER_WATCHED_CRITICAL
+
+
+def alert_product(article, settings) -> str | None:
+    """The product an alert is about, for grouping: watchlist first."""
+    watched = getattr(article, "watch_matches", None) or []
+    found = watched or core_products(article, settings)
+    return found[0].lower() if found else None
+
+
+def most_urgent(
+    articles: list,
+    settings,
+    slots: int,
+    grouped_today=frozenset(),
+    covered_cves=(),
+    covered_titles=(),
+) -> list[tuple[object, str]]:
+    """
+    The `slots` most severe alerts among `articles`, as (article, reason).
+
+    Ranked by tier before the cap applies: a flaw on a product you run must
+    not lose its slot to an article that only scored high. Within a tier,
+    the given order (best score first) decides.
+
+    Below the exploitation tiers, a product gets one alert a day: the most
+    severe of its flaws, which names how many others wait for the digest.
+    `grouped_today` holds the products that already had theirs. A chosen
+    article carries its product in `alert_product`, for the Discord record.
+
+    One article per story, as in distinct_stories(), but picked by tier
+    rather than score: the outlet with the best score may word the story
+    too vaguely for an alert ("gain root privileges") while another names
+    the pre-auth remote takeover.
+    """
+    if slots <= 0:
+        return []
+    flagged = []
+    for position, article in enumerate(articles):
+        found = urgency(article, settings)
+        if found:
+            flagged.append((found[0], position, article, found[1]))
+    flagged.sort(key=lambda item: (item[0], item[1]))
+    kept = {
+        id(article)
+        for article in distinct_stories([item[2] for item in flagged], covered_cves, covered_titles)
+    }
+    flagged = [item for item in flagged if id(item[2]) in kept]
+
+    chosen: list[dict] = []
+    by_product: dict[str, dict] = {}
+    for tier, _, article, reason in flagged:
+        product = alert_product(article, settings) if tier >= FIRST_GROUPED_TIER else None
+        if product in grouped_today:
+            continue
+        if product in by_product:
+            by_product[product]["others"] += 1
+            continue
+        if len(chosen) >= slots:
+            continue
+        entry = {"article": article, "reason": reason, "product": product, "others": 0}
+        chosen.append(entry)
+        if product:
+            by_product[product] = entry
+
+    result = []
+    for entry in chosen:
+        article, reason, product = entry["article"], entry["reason"], entry["product"]
+        if entry["others"]:
+            reason += (
+                f" · {entry['others']} other critical flaw(s) in {product} today,"
+                " grouped into this alert: see the digest"
+            )
+        article.alert_product = product
+        result.append((article, reason))
+    return result

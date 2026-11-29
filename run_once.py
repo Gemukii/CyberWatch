@@ -83,6 +83,23 @@ async def run_with_channel(pipeline: Pipeline, channel, force_digest: bool) -> d
     return await pipeline.run_cycle(channel, force_digest=force_digest)
 
 
+# An urgent alert later than this after its source is reported on the run.
+LATE_ALERT_HOURS = 3
+
+
+def describe_delays(delays: list[dict]) -> str:
+    """One line for the run summary: how long published articles took."""
+    if not delays:
+        return "nothing published"
+    parts = []
+    for label, urgent in (("urgent", True), ("digest", False)):
+        hours = sorted(d["hours"] for d in delays if d["urgent"] == urgent)
+        if hours:
+            median = hours[len(hours) // 2]
+            parts.append(f"{label}: median {median:.1f} h, max {hours[-1]:.1f} h")
+    return " · ".join(parts)
+
+
 def run_problems(
     report: dict,
     ai_failure: str | None,
@@ -103,6 +120,12 @@ def run_problems(
         problems.append(("warning", f"Feeds not responding: {', '.join(failed_feeds)}."))
     if stale_feeds:
         problems.append(("warning", f"Feeds with nothing new for a long time: {', '.join(stale_feeds)}."))
+    for delay in report.get("delays", []):
+        if delay["urgent"] and delay["hours"] > LATE_ALERT_HOURS:
+            problems.append((
+                "warning",
+                f"Urgent alert published {delay['hours']:.1f} h after its source: {delay['title'][:80]}.",
+            ))
     return problems
 
 
@@ -156,6 +179,7 @@ def write_run_summary(
         ("Articles fetched", report["fetched"]),
         ("New candidates", report["queued"]),
         ("Published", report["posted"]),
+        ("Delay, source to Discord", describe_delays(report.get("delays", []))),
         ("Urgent alerts", report["urgent"]),
         ("KEV escalations", report["kev_escalations"]),
         ("Published without AI", report["degraded"]),

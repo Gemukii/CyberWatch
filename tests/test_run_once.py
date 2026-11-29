@@ -160,3 +160,24 @@ def test_feed_problems_are_named_on_the_run():
         ("warning", "Feeds not responding: a."),
         ("warning", "Feeds with nothing new for a long time: b."),
     ]
+
+
+def test_delays_are_summed_up_per_path():
+    delays = [
+        {"title": "a", "hours": 0.5, "urgent": True},
+        {"title": "b", "hours": 2.0, "urgent": False},
+        {"title": "c", "hours": 9.0, "urgent": False},
+    ]
+
+    assert run_once.describe_delays(delays) == (
+        "urgent: median 0.5 h, max 0.5 h · digest: median 9.0 h, max 9.0 h"
+    )
+    assert run_once.describe_delays([]) == "nothing published"
+
+
+def test_a_late_urgent_alert_is_reported():
+    report = {"degraded": 0, "deferred": 0, "delays": [{"title": "NFS2ROOT", "hours": 7.5, "urgent": True}]}
+
+    problems = run_once.run_problems(report, None, False)
+
+    assert problems == [("warning", "Urgent alert published 7.5 h after its source: NFS2ROOT.")]

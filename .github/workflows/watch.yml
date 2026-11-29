@@ -55,6 +55,11 @@ jobs:
           WATCHLIST: ${{ secrets.WATCHLIST }}
           # Optional: lets a monitoring service alert when runs stop.
           HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
+          # Optional: an NVD key raises the API's rate limit.
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          # Without a mention, an alert lands without ringing. "here" pings
+          # whoever is online, a role ID pings that role.
+          URGENT_MENTION: ${{ vars.URGENT_MENTION || 'here' }}
           AI_PROVIDER: ${{ vars.AI_PROVIDER || 'gemini' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_DISABLE_THINKING: "false"

@@ -81,6 +81,17 @@ feeds:
   # 🔧 Technical security research
   # ---------------------------------------------------------------------------
 
+  # Where open-source flaws (Linux kernel, OpenSSH, glibc...) are disclosed,
+  # often hours before the press. Replies ("Re:") are skipped, see sources.py.
+  # Low weight on purpose: it's here for alerts and corroboration, and most
+  # posts are routine fixes that shouldn't fill the digest.
+  oss_security:
+    url: https://seclists.org/rss/oss-sec.rss
+    weight: 4
+    source_type: technical
+    priority: normal
+    enabled: true
+
   google_project_zero:
     url: https://projectzero.google/feed.xml
     weight: 7

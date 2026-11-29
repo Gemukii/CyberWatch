@@ -7,7 +7,7 @@ import publisher
 import sources
 from pipeline import Pipeline
 from filters import score_article
-from selection import distinct_stories, is_urgent, shortlist
+from selection import distinct_stories, is_urgent, most_urgent, shortlist
 from sources import Article, FeedResult
 from state import url_hash
 from summarizer import QuotaExceeded, Summary
@@ -476,3 +476,223 @@ def test_digest_run_collects_since_the_previous_digest(monkeypatch):
     asyncio.run(pipe.run_cycle(FakeChannel()))
 
     assert asked == [30]
+
+
+# --- Critical flaws on watched products ---
+
+NFS_TITLE = 'CVE-2026-99362: Pre-auth heap overflow in the Linux NFS server "NFS2ROOT"'
+NFS_BODY = (
+    "Any Linux host serving NFSv4.1 or 4.2 on a reachable tcp/2049. One TCP "
+    "connection writes past a kernel heap object; chained, that gives a root shell. "
+) * 3
+
+
+def watched_flaw(title=NFS_TITLE, body=NFS_BODY, watchlist=("linux",)):
+    item = Article(title=title, url="https://seclists.org/oss-sec/2026/q4/915", source="oss_security", summary=body)
+    score_article(item, watchlist=list(watchlist))
+    return item
+
+
+def test_critical_flaw_on_a_watched_product_is_urgent_before_any_exploitation():
+    urgent, reason = is_urgent(watched_flaw(), make_settings())
+
+    assert urgent
+    assert "linux" in reason
+
+
+def test_critical_flaw_on_an_unwatched_product_waits():
+    assert is_urgent(watched_flaw(watchlist=["fortinet"]), make_settings()) == (False, "")
+
+
+def test_minor_flaw_on_a_watched_product_waits():
+    item = watched_flaw(title="Linux kernel fixes local information leak", body="A local user can read memory. " * 10)
+
+    assert is_urgent(item, make_settings()) == (False, "")
+
+
+def test_an_official_source_lowers_the_corroboration_bar():
+    item = critical_article(sources=2)
+    item.corroboration_official = True
+
+    urgent, reason = is_urgent(item, make_settings())
+
+    assert urgent
+    assert "official" in reason
+
+
+def test_the_most_severe_alert_takes_the_last_slot():
+    high_score = article(title="Major breach at a retailer", url="https://example.com/b", score=40)
+    high_score.signals = []
+    watched = watched_flaw()
+    watched.score = 25
+
+    chosen = most_urgent([high_score, watched], make_settings(), slots=1)
+
+    assert [a for a, _ in chosen] == [watched]
+
+
+# --- NVD and delays ---
+
+def nvd_entry(title, url):
+    return Article(
+        title=title, url=url, source=sources.NVD_SOURCE, source_weight=6, source_type="official",
+        summary="A remote unauthenticated attacker can execute arbitrary code. CVSS 3.1 9.8. " * 4,
+        published_ts=time.time(),
+    )
+
+
+def test_nvd_entries_are_kept_only_for_watched_products(monkeypatch):
+    serving(monkeypatch, [])
+    watched = nvd_entry("CVE-2026-0001: Fortinet FortiOS heap overflow", "https://nvd.example/1")
+    other = nvd_entry("CVE-2026-0002: Tenda router overflow", "https://nvd.example/2")
+
+    async def nvd(*args, **kwargs):
+        return FeedResult(name=sources.NVD_SOURCE, articles=[watched, other])
+
+    monkeypatch.setattr(sources, "fetch_nvd_critical", nvd)
+    pipe = Pipeline(make_settings(enable_nvd_feed=True, watchlist=["fortinet"]))
+    report = {"fetched": 0, "queued": 0, "queue_size": 0}
+
+    retained = asyncio.run(pipe.collect(report))
+
+    assert [a.url for a in retained] == [watched.url]
+
+
+def test_published_articles_report_their_delay(monkeypatch):
+    item = article()
+    item.published_ts = time.time() - 5 * 3600
+    serving(monkeypatch, [item])
+    pipe = primed(FakeChannel(), make_settings(digest_hour=0))
+
+    report = asyncio.run(pipe.run_cycle(FakeChannel()))
+
+    assert report["delays"][0]["hours"] == pytest.approx(5, abs=0.1)
+    assert report["delays"][0]["urgent"] is False
+
+
+# --- Widely deployed software (products.yaml) ---
+
+def test_critical_flaw_in_widely_deployed_software_is_urgent_without_a_watchlist():
+    item = watched_flaw(watchlist=[])
+
+    urgent, reason = is_urgent(item, make_settings(core_products=["linux", "openssh"]))
+
+    assert urgent
+    assert "linux is widely deployed" in reason
+
+
+def test_widely_deployed_software_named_in_passing_does_not_count():
+    body = "A heap overflow gives a root shell to any unauthenticated user. " * 14 + "It also runs on Linux."
+    item = watched_flaw(title="Pre-auth flaw in an obscure router", body=body, watchlist=[])
+
+    assert is_urgent(item, make_settings(core_products=["linux"])) == (False, "")
+
+
+def test_widely_deployed_software_never_changes_the_score():
+    scored = watched_flaw(watchlist=[])
+
+    assert "watchlist" not in scored.signals
+
+
+def test_a_minor_flaw_in_widely_deployed_software_waits():
+    item = watched_flaw(title="Linux kernel fixes local information leak", body="A local user can read memory. " * 10, watchlist=[])
+
+    assert is_urgent(item, make_settings(core_products=["linux"])) == (False, "")
+
+
+def test_nvd_entries_get_through_for_widely_deployed_software(monkeypatch):
+    serving(monkeypatch, [])
+    core = nvd_entry("CVE-2026-0003: Cisco IOS XE web UI flaw", "https://nvd.example/3")
+    other = nvd_entry("CVE-2026-0004: Tenda router overflow", "https://nvd.example/4")
+
+    async def nvd(*args, **kwargs):
+        return FeedResult(name=sources.NVD_SOURCE, articles=[core, other])
+
+    monkeypatch.setattr(sources, "fetch_nvd_critical", nvd)
+    pipe = Pipeline(make_settings(enable_nvd_feed=True, watchlist=[], core_products=["cisco"]))
+
+    retained = asyncio.run(pipe.collect({"fetched": 0, "queued": 0, "queue_size": 0}))
+
+    assert [a.url for a in retained] == [core.url]
+
+
+# --- Grouped alerts ---
+
+def windows_flaw(n):
+    item = Article(
+        title=f"CVE-2026-50{n:02d}: Windows component remote code execution flaw",
+        url=f"https://nvd.example/w{n}",
+        source=sources.NVD_SOURCE,
+        source_type="official",
+        summary="Allows an unauthenticated remote attacker to execute arbitrary code. CVSS 3.1 9.8. " * 4,
+    )
+    score_article(item)
+    return item
+
+
+CORE = make_settings(core_products=["windows", "cisco", "microsoft exchange"])
+
+
+def test_flaws_in_one_product_share_one_alert():
+    flaws = [windows_flaw(n) for n in range(4)]
+    cisco = windows_flaw(9)
+    cisco.title = "CVE-2026-5099: Cisco IOS XE remote code execution flaw"
+
+    chosen = most_urgent([*flaws, cisco], CORE, slots=3)
+
+    assert [a for a, _ in chosen] == [flaws[0], cisco]
+    assert "3 other critical flaw(s) in windows" in chosen[0][1]
+    assert flaws[0].alert_product == "windows"
+
+
+def test_a_product_alerted_earlier_today_waits_for_the_digest():
+    assert most_urgent([windows_flaw(1)], CORE, slots=3, grouped_today={"windows"}) == []
+
+
+def test_exploited_flaws_are_never_grouped():
+    flaws = [windows_flaw(n) for n in range(2)]
+    for n, item in enumerate(flaws):
+        item.cves = [f"CVE-2026-50{n:02d}"]
+        item.kev_cves = list(item.cves)
+
+    chosen = most_urgent(flaws, CORE, slots=3, grouped_today={"windows"})
+
+    assert [a for a, _ in chosen] == flaws
+
+
+def test_grouped_products_are_rebuilt_from_discord_history():
+    item = windows_flaw(1)
+    item.alert_product = "microsoft exchange"
+    embed = publisher.build_embed(
+        item, Summary(title="t", bullets=["b"], severity="Critical"), urgent_reason="r"
+    )
+    pipe = primed(FakeChannel([message(embed)]))
+
+    assert pipe.budget.urgent_products_today() == {"microsoft exchange"}
+    assert pipe.budget.urgent_count_today() == 1
+
+
+def test_a_component_named_further_down_an_nvd_record_does_not_count():
+    item = windows_flaw(1)
+    item.title = "CVE-2026-5001: The Contact Form plugin for WordPress is vulnerable"
+    item.summary = "On sites served by nginx, an unauthenticated remote attacker can execute arbitrary code. CVSS 9.8. " * 3
+    score_article(item)
+
+    assert most_urgent([item], make_settings(core_products=["nginx"]), slots=3) == []
+
+
+def test_the_article_that_warrants_the_alert_represents_the_story():
+    press = watched_flaw(
+        title="New NFS2ROOT Linux flaw can let attackers gain root privileges",
+        body="CVE-2026-99362 lets attackers gain root privileges on NFS servers. " * 8,
+        watchlist=[],
+    )
+    press.cves = ["CVE-2026-99362"]
+    press.score = 40
+    primary = watched_flaw(watchlist=[])
+    primary.cves = ["CVE-2026-99362"]
+    settings = make_settings(core_products=["linux"], urgent_score_threshold=100)
+
+    chosen = most_urgent([press, primary], settings, slots=3)
+
+    assert [a for a, _ in chosen] == [primary]

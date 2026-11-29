@@ -98,3 +98,30 @@ def test_feed_links_cannot_reach_internal_addresses(url):
 
 def test_ordinary_article_links_are_accepted():
     assert sources.is_public_http_url("https://www.bleepingcomputer.com/news/a/")
+
+
+def test_mailing_list_replies_are_skipped():
+    raw = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
+<item><title>CVE-2026-1: flaw</title><link>https://example.com/1</link></item>
+<item><title>Re: CVE-2026-1: flaw</title><link>https://example.com/2</link></item>
+</channel></rss>"""
+    result = sources._parse_feed(raw, "oss", 5, "technical", "normal")
+
+    assert [a.title for a in result.articles] == ["CVE-2026-1: flaw"]
+
+
+def test_nvd_records_become_articles_with_their_score():
+    data = {"vulnerabilities": [{"cve": {
+        "id": "CVE-2026-4242",
+        "published": "2026-11-28T21:17:06.570",
+        "descriptions": [{"lang": "en", "value": "A flaw in Fortinet FortiOS. More details follow."}],
+        "metrics": {"cvssMetricV31": [{"cvssData": {"baseScore": 9.8, "baseSeverity": "CRITICAL"}}]},
+    }}]}
+
+    [item] = sources.nvd_articles(data)
+
+    assert item.title == "CVE-2026-4242: A flaw in Fortinet FortiOS"
+    assert item.url == "https://nvd.nist.gov/vuln/detail/CVE-2026-4242"
+    assert "CVSS 3.1 9.8" in item.summary
+    assert item.source_type == "official"
+    assert item.published_ts > 0

@@ -3,7 +3,7 @@
 [![tests](https://github.com/Gemukii/CyberWatch/actions/workflows/tests.yml/badge.svg)](https://github.com/Gemukii/CyberWatch/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A cybersecurity watch that posts 2 to 4 articles a day to Discord, instead of everything its sources publish. It reads 12 sources every hour, ranks what it finds by confirmed exploitation, and alerts you at once when something you run is under attack.
+A cybersecurity watch that posts 2 to 4 articles a day to Discord, instead of everything its sources publish. It reads 13 feeds and NVD every hour, ranks what it finds by confirmed exploitation, and alerts you at once when something you run is under attack.
 
 It runs on GitHub Actions, with no server and no database.
 
@@ -20,7 +20,7 @@ As an example, one run on 5 November 2026 read 40 recent articles, kept the 15 b
 ## Features
 
 * **Daily digest:** the best articles of the day, capped by a daily quota
-* **Immediate alerts:** for CVEs in KEV, very high EPSS on a recent CVE, reported exploitation of a product on your watchlist, or a critical flaw or reported exploitation that several sources cover at once, before the catalogs catch up. Only the CVEs an article is about count, and news roundups never trigger one
+* **Immediate alerts:** for CVEs in KEV, very high EPSS on a recent CVE, reported exploitation of a product on your watchlist, a critical remote flaw in a product on your watchlist or in widely deployed software, or a critical flaw or reported exploitation that several sources cover at once, before the catalogs catch up. Only the CVEs an article is about count, and news roundups never trigger one. At most 3 a day (`URGENT_DAILY_MAX`), the most severe first. Critical flaws in one product that nobody exploits yet share a single alert a day, so a vendor's batch of fixes, such as Patch Tuesday, doesn't take every slot
 * **Late escalation:** when a CVE already covered enters KEV, a new alert links back to the article
 * **AI summaries:** threat, impact, target and action, with Gemini, a local Ollama model, or no AI
 * **Learning from votes:** 👍 and 👎 reactions adjust the ranking, within limits
@@ -32,7 +32,7 @@ As an example, one run on 5 November 2026 read 40 recent articles, kept the 15 b
 flowchart LR
     CRON["GitHub Actions<br/>hourly"] --> RUN["run_once.py"]
     DISCORD[("Discord<br/>history = state")] -->|"rebuild state"| RUN
-    RSS["12 RSS feeds"] --> FILTER["Filter and score"]
+    RSS["13 RSS feeds<br/>+ NVD"] --> FILTER["Filter and score"]
     RUN --> FILTER
     FILTER --> ENRICH["KEV, EPSS,<br/>watchlist"]
     ENRICH --> SELECT["Urgent or digest?"]
@@ -99,7 +99,7 @@ GitHub Actions runs one cycle an hour, and the bot only exists for the length of
 3. Under **Actions > watch > Run workflow**, keep `dry_run` ticked and start a run. It checks the token and history access without posting.
 4. Start another run with `dry_run` unticked to publish for real. From then on, the schedule takes over.
 
-Each run's page shows what it did: articles fetched, published, deferred or published without AI, and failed feeds.
+Each run's page shows what it did: articles fetched, published, deferred or published without AI, failed feeds, and how long published articles took to get from their source to Discord. An urgent alert more than 3 hours behind its source raises a warning.
 
 If the AI stays unavailable, the digest goes out anyway with extracts from the source, and the run shows a warning. Urgent alerts wait for the next run instead. A digest that was due but couldn't be sent turns the run red.
 
@@ -115,7 +115,19 @@ Add a secret named `WATCHLIST`, with your products and vendors separated by comm
 fortinet,wordpress,microsoft exchange
 ```
 
-Matching articles rank higher and show a 🎯 field, and reported exploitation of one of them becomes an immediate alert. It's a secret because this repository is public, and the list says what you run.
+Matching articles rank higher and show a 🎯 field. An immediate alert goes out when one of them is reported exploited, or has a critical flaw reachable remotely (remote code execution or authentication bypass, rated critical or reachable without authentication), before any exploitation. Critical CVEs that NVD has just published also come in when they name a product on the list, often hours before the first article. It's a secret because this repository is public, and the list says what you run.
+
+Vendor names work best for commercial products (`fortinet`, `ivanti`). For open source, name the project as articles do (`linux`, `openssh`, `nginx`).
+
+### Widely deployed software
+
+Without any watchlist, [`products.yaml`](products.yaml) lists software nearly everyone runs: the Linux kernel, OpenSSH, Windows, Exchange, Fortinet, Cisco, VMware... A critical flaw in one of them, named in the title or opening of an article, becomes an immediate alert, and NVD's new critical CVEs that name one come in too.
+
+Unlike a watchlist, the list never changes an article's score, so the digest stays global. Edit the file to change it, or set the variable `CORE_PRODUCTS` (comma-separated, `none` to turn it off).
+
+### Get notified
+
+Alerts mention `@here` so your phone rings. To ping a role instead, set the repository variable `URGENT_MENTION` to its ID. Set it to `none` for silent alerts.
 
 ### Reliable hourly runs
 

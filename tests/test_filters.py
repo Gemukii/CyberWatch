@@ -218,3 +218,36 @@ def test_named_flaws_skip_common_words():
     assert named_flaws("Java4Shell and Heartbleed, not PowerShell or a webshell") == {
         "java4shell", "heartbleed"
     }
+
+
+def test_an_official_advisory_among_the_sources_is_flagged():
+    from filters import corroborate
+
+    official = outlet("certfr", "Vulnérabilité dans X (CVE-2026-2222)")
+    official.source_type = "official"
+    news = outlet("news", "CVE-2026-2222 patched")
+    alone = outlet("certeu", "CVE-2026-3333 patched")
+    alone.source_type = "official"
+    items = [official, news, alone]
+    corroborate(items, items)
+
+    assert news.corroboration_official
+    assert official.corroboration_official
+    assert not alone.corroboration_official   # one source vouches for nothing
+
+
+def test_remote_root_counts_as_code_execution():
+    item = make_article("Kernel flaw gives remote root", "Details. " * 30)
+    score_article(item)
+
+    assert "remote-code-execution" in item.signals
+
+
+def test_advisory_wording_counts_as_remote_code_execution():
+    item = make_article("Fix released", "Allows a remote attacker to execute arbitrary code via crafted packets. " * 4)
+    local = make_article("Fix released", "Allows a local user to execute arbitrary code. " * 6)
+    score_article(item)
+    score_article(local)
+
+    assert "remote-code-execution" in item.signals
+    assert "remote-code-execution" not in local.signals
