@@ -218,7 +218,7 @@ They focus on core processing and state across runs. `test_discord_rest.py` runs
 
 ## Deployment
 
-The default deployment needs no server: `.github/workflows/watch.yml` runs `run_once.py` hourly. See [ADR-001](adr/001-serverless-hosting.md).
+The default deployment needs no server: `.github/workflows/watch.yml` schedules `run_once.py` twice an hour, though GitHub lets far fewer runs through (see the README's "Reliable hourly runs"). See [ADR-001](adr/001-serverless-hosting.md).
 
 To keep the slash commands, `bot.py` can run on a server instead, through:
 

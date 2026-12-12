@@ -3,7 +3,7 @@
 [![tests](https://github.com/Gemukii/CyberWatch/actions/workflows/tests.yml/badge.svg)](https://github.com/Gemukii/CyberWatch/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A cybersecurity watch that posts 2 to 4 articles a day to Discord, instead of everything its sources publish. It reads 13 feeds and NVD every hour, ranks what it finds by confirmed exploitation, and alerts you at once when something you run is under attack.
+A cybersecurity watch that posts 2 to 4 articles a day to Discord, instead of everything its sources publish. It reads 13 feeds and NVD on each run, ranks what it finds by confirmed exploitation, and alerts you without waiting for the daily digest when something you run is under attack. Runs are meant to be hourly, but GitHub's scheduler alone lets far fewer through: see [Reliable hourly runs](#reliable-hourly-runs).
 
 It runs on GitHub Actions, with no server and no database.
 
@@ -38,7 +38,7 @@ At most 3 alerts a day (`URGENT_DAILY_MAX`), the most severe first. Critical fla
 
 ```mermaid
 flowchart LR
-    CRON["GitHub Actions<br/>hourly"] --> RUN["run_once.py"]
+    CRON["GitHub Actions<br/>schedule"] --> RUN["run_once.py"]
     DISCORD[("Discord<br/>history = state")] -->|"rebuild state"| RUN
     RSS["13 RSS feeds<br/>+ NVD"] --> FILTER["Filter and score"]
     RUN --> FILTER
@@ -139,7 +139,7 @@ Alerts mention `@here` so your phone rings. To ping a role instead, set the repo
 
 ### Reliable hourly runs
 
-GitHub skips scheduled runs under load: this project's first day got 2 runs out of about 17, and in November 2026 only 3 or 4 a day got through, which delayed the digest by hours and left a critical flaw unreported for a day. The workflow asks for two runs an hour to soften this, but only an external scheduler fixes it. GitHub's schedule then stays as a fallback.
+GitHub skips scheduled runs under load: this project's first day got 2 runs out of about 17, in November 2026 only 3 or 4 a day got through, and in December 2026 about 2 a day, which delayed the digest by hours and left a critical flaw unreported for a day. The workflow asks for two runs an hour to soften this, but only an external scheduler fixes it. GitHub's schedule then stays as a fallback.
 
 1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to this repository, with **Actions: Read and write** only and an expiry date. It can start workflows, but can't change the code or read secrets.
 2. In a scheduler such as [cron-job.org](https://cron-job.org), add an hourly job. The digest goes out on the first run after `DIGEST_HOUR`, so a job a few minutes past each hour sends it on time:
